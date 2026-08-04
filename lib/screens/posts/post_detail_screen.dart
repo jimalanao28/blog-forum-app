@@ -99,32 +99,199 @@ class _PostDetailScreenState extends State<PostDetailScreen> {
     });
   }
 
-  Future<void> _editCommentDialog(Comment comment) async {
-    final controller = TextEditingController(text: comment.content);
-    final newText = await showDialog<String>(
+  Future<void> _editCommentSheet(Comment comment) async {
+    final contentController = TextEditingController(text: comment.content);
+    List<Map<String, dynamic>> existingImages = await _commentService
+        .fetchCommentImages(comment.id);
+    final List<String> imageIdsToDelete = [];
+    final List<XFile> newImages = [];
+
+    if (!mounted) return;
+
+    await showModalBottomSheet(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Edit Comment'),
-        content: TextField(controller: controller, maxLines: 3),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Cancel'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(context, controller.text.trim()),
-            child: const Text('Save'),
-          ),
-        ],
-      ),
+      isScrollControlled: true,
+      builder: (sheetContext) {
+        return StatefulBuilder(
+          builder: (context, setSheetState) {
+            return Padding(
+              padding: EdgeInsets.only(
+                left: 16,
+                right: 16,
+                top: 16,
+                bottom: MediaQuery.of(context).viewInsets.bottom + 16,
+              ),
+              child: SingleChildScrollView(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Edit Comment',
+                      style: TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: contentController,
+                      maxLines: 3,
+                      decoration: const InputDecoration(
+                        border: OutlineInputBorder(),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    const Text('Images'),
+                    const SizedBox(height: 8),
+                    SizedBox(
+                      height: 80,
+                      child: ListView(
+                        scrollDirection: Axis.horizontal,
+                        children: [
+                          ...existingImages.map(
+                            (img) => Padding(
+                              padding: const EdgeInsets.only(right: 8),
+                              child: Stack(
+                                children: [
+                                  Image.network(
+                                    img['image_url'],
+                                    width: 70,
+                                    height: 70,
+                                    fit: BoxFit.cover,
+                                  ),
+                                  Positioned(
+                                    top: 0,
+                                    right: 0,
+                                    child: GestureDetector(
+                                      onTap: () {
+                                        setSheetState(() {
+                                          imageIdsToDelete.add(img['id']);
+                                          existingImages = existingImages
+                                              .where(
+                                                (i) => i['id'] != img['id'],
+                                              )
+                                              .toList();
+                                        });
+                                      },
+                                      child: Container(
+                                        decoration: const BoxDecoration(
+                                          color: Colors.black54,
+                                          shape: BoxShape.circle,
+                                        ),
+                                        child: const Icon(
+                                          Icons.close,
+                                          color: Colors.white,
+                                          size: 16,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                          ...newImages.asMap().entries.map(
+                            (entry) => Padding(
+                              padding: const EdgeInsets.only(right: 8),
+                              child: Stack(
+                                children: [
+                                  FutureBuilder<Uint8List>(
+                                    future: entry.value.readAsBytes(),
+                                    builder: (context, snapshot) {
+                                      if (!snapshot.hasData) {
+                                        return const SizedBox(
+                                          width: 70,
+                                          height: 70,
+                                        );
+                                      }
+                                      return Image.memory(
+                                        snapshot.data!,
+                                        width: 70,
+                                        height: 70,
+                                        fit: BoxFit.cover,
+                                      );
+                                    },
+                                  ),
+                                  Positioned(
+                                    top: 0,
+                                    right: 0,
+                                    child: GestureDetector(
+                                      onTap: () {
+                                        setSheetState(
+                                          () => newImages.removeAt(entry.key),
+                                        );
+                                      },
+                                      child: Container(
+                                        decoration: const BoxDecoration(
+                                          color: Colors.black54,
+                                          shape: BoxShape.circle,
+                                        ),
+                                        child: const Icon(
+                                          Icons.close,
+                                          color: Colors.white,
+                                          size: 16,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                          GestureDetector(
+                            onTap: () async {
+                              final picker = ImagePicker();
+                              final picked = await picker.pickMultiImage();
+                              if (picked.isNotEmpty) {
+                                setSheetState(() => newImages.addAll(picked));
+                              }
+                            },
+                            child: Container(
+                              width: 70,
+                              height: 70,
+                              decoration: BoxDecoration(
+                                border: Border.all(color: Colors.grey),
+                              ),
+                              child: const Icon(Icons.add_photo_alternate),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.end,
+                      children: [
+                        TextButton(
+                          onPressed: () => Navigator.pop(sheetContext),
+                          child: const Text('Cancel'),
+                        ),
+                        ElevatedButton(
+                          onPressed: () async {
+                            final navigator = Navigator.of(sheetContext);
+                            await context
+                                .read<CommentProvider>()
+                                .updateCommentWithImages(
+                                  widget.postId,
+                                  comment.id,
+                                  contentController.text.trim(),
+                                  imageIdsToDelete,
+                                  newImages,
+                                );
+                            navigator.pop();
+                          },
+                          child: const Text('Save'),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            );
+          },
+        );
+      },
     );
-    if (newText != null && newText.isNotEmpty && mounted) {
-      await context.read<CommentProvider>().updateComment(
-        widget.postId,
-        comment.id,
-        newText,
-      );
-    }
   }
 
   Future<void> _deleteComment(String commentId) async {
@@ -214,7 +381,6 @@ class _PostDetailScreenState extends State<PostDetailScreen> {
                 ),
                 const SizedBox(height: 12),
 
-                // Comment input
                 if (auth.isLoggedIn) ...[
                   TextField(
                     controller: _commentController,
@@ -300,7 +466,6 @@ class _PostDetailScreenState extends State<PostDetailScreen> {
                     child: Text('Log in to leave a comment.'),
                   ),
 
-                // Comments list
                 if (commentProvider.isLoading)
                   const Center(child: CircularProgressIndicator())
                 else
@@ -324,7 +489,7 @@ class _PostDetailScreenState extends State<PostDetailScreen> {
                                       IconButton(
                                         icon: const Icon(Icons.edit, size: 18),
                                         onPressed: () =>
-                                            _editCommentDialog(comment),
+                                            _editCommentSheet(comment),
                                       ),
                                       IconButton(
                                         icon: const Icon(

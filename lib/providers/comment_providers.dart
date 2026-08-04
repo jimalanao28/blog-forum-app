@@ -63,6 +63,33 @@ class CommentProvider extends ChangeNotifier {
     }
   }
 
+  Future<bool> updateCommentWithImages(
+    String postId,
+    String commentId,
+    String content,
+    List<String> imageIdsToDelete,
+    List<XFile> newImages,
+  ) async {
+    try {
+      await _commentService.updateComment(commentId, content);
+      for (final imageId in imageIdsToDelete) {
+        await _commentService.deleteCommentImage(imageId);
+      }
+      if (newImages.isNotEmpty) {
+        final urls = await _storageService.uploadImages(
+          newImages,
+          'post-images',
+          'comments/$commentId',
+        );
+        await _commentService.addCommentImages(commentId, urls);
+      }
+      await loadComments(postId);
+      return true;
+    } catch (e) {
+      return false;
+    }
+  }
+
   Future<bool> deleteComment(String postId, String commentId) async {
     try {
       await _commentService.deleteComment(commentId);
